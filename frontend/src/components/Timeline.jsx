@@ -1,82 +1,164 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useGSAP } from '@gsap/react'
+import gsap from 'gsap'
 import WaveSurfer from 'wavesurfer.js'
-import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js'
+import { Pause, Play, ZoomIn } from 'lucide-react'
 import { audioUrl } from '../api.js'
-import { COLORS, segmentSeverity } from '../severity.js'
+import { COLORS, FILL, collidingSegments } from '../severity.js'
+import { toTimecode } from '../timecode.js'
+import Ruler from './Ruler.jsx'
+import SegmentLanes from './SegmentLanes.jsx'
 
-// A translucent fill for each severity so the waveform still reads through it.
-const FILL = {
-  fail: 'rgba(255, 77, 79, 0.28)',
-  warn: 'rgba(245, 166, 35, 0.25)',
-  pass: 'rgba(62, 207, 142, 0.18)',
-}
-
-export default function Timeline({ report }) {
-  const containerRef = useRef(null)
+export default function Timeline({ report, severity, selected, onSelect, fps }) {
+  const { duration, segments, splice_points } = report
+  const waveRef = useRef(null)
   const wsRef = useRef(null)
+  const scrollRef = useRef(null)
+  const rootRef = useRef(null)
+  const [time, setTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [tip, setTip] = useState(null)
 
+  const pct = (t) => (t / duration) * 100
+
+  // --- wavesurfer (decorative waveform under the QC overlays) ---------------
   useEffect(() => {
-    if (!report || !containerRef.current) return
-
-    const regions = RegionsPlugin.create()
     const ws = WaveSurfer.create({
-      container: containerRef.current,
-      height: 96,
-      waveColor: '#3a4256',
-      progressColor: '#5b6580',
-      cursorColor: '#e7ecf5',
+      container: waveRef.current,
+      height: 72,
+      waveColor: 'rgba(120,134,170,0.45)',
+      progressColor: 'rgba(168,85,247,0.55)',
+      cursorColor: 'transparent',
       url: audioUrl(),
-      plugins: [regions],
     })
     wsRef.current = ws
-
-    const worst = segmentSeverity(report.segments, report.findings)
-
-    ws.on('decode', () => {
-      for (const s of report.segments) {
-        const sev = worst[s.id] ?? 'pass'
-        regions.addRegion({
-          start: s.dub_start,
-          end: s.dub_end,
-          color: FILL[sev],
-          content: `#${s.id}`,
-          drag: false,
-          resize: false,
-        })
-      }
-      // SCTE-35 ad-break splice points as vertical markers.
-      for (const sp of report.splice_points) {
-        regions.addRegion({
-          start: sp.pts_seconds,
-          color: COLORS.splice,
-          content: `⎸ ad ${sp.event_id ?? ''}`.trim(),
-          drag: false,
-          resize: false,
-        })
-      }
-    })
-
-    const onKey = (e) => {
-      if (e.code === 'Space') { e.preventDefault(); ws.playPause() }
-    }
-    window.addEventListener('keydown', onKey)
-
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      ws.destroy()
-    }
+    ws.on('timeupdate', (t) => setTime(t))
+    ws.on('play', () => setPlaying(true))
+    ws.on('pause', () => setPlaying(false))
+    ws.on('finish', () => setPlaying(false))
+    return () => ws.destroy()
   }, [report])
 
+  // --- entrance + marker pulse ---------------------------------------------
+  useGSAP(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduce) return
+    gsap.from(rootRef.current.querySelectorAll('.region'), {
+      scaleY: 0, transformOrigin: 'bottom center', opacity: 0,
+      duration: 0.5, stagger: 0.03, ease: 'back.out(1.6)',
+    })
+    gsap.from(rootRef.current.querySelectorAll('.marker'), {
+      scaleY: 0, opacity: 0, duration: 0.5, stagger: 0.08, ease: 'expo.out', delay: 0.2,
+    })
+    gsap.to(rootRef.current.querySelectorAll('.marker.collide .marker-line'), {
+      boxShadow: `0 0 14px 2px ${COLORS.fail}`, repeat: -1, yoyo: true,
+      duration: 0.9, ease: 'sine.inOut',
+    })
+  }, { scope: rootRef, dependencies: [report] })
+
+  // --- seek + scroll when a segment is selected ----------------------------
+  useEffect(() => {
+    if (selected == null || !wsRef.current) return
+    const seg = segments.find((s) => s.id === selected)
+    if (!seg) return
+    if (duration > 0) wsRef.current.seekTo(Math.min(0.999, seg.dub_start / duration))
+    const el = rootRef.current?.querySelector(`.region[data-id="${selected}"]`)
+    el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+  }, [selected, segments, duration])
+
+  const togglePlay = () => wsRef.current?.playPause()
+
   return (
-    <div className="timeline">
-      <div ref={containerRef} className="waveform" />
+    <section className="timeline" ref={rootRef}>
+      <div className="tl-toolbar">
+        <button className="icon-btn" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'}>
+          {playing ? <Pause size={16} /> : <Play size={16} />}
+        </button>
+        <span className="tl-time mono">{toTimecode(time, fps)}</span>
+        <span className="tl-dur mono">/ {toTimecode(duration, fps)}</span>
+        <div className="tl-zoom">
+          <ZoomIn size={15} />
+          <input type="range" min="1" max="5" step="0.5" value={zoom}
+            onChange={(e) => setZoom(parseFloat(e.target.value))} aria-label="Zoom" />
+          <span className="mono">{zoom}×</span>
+        </div>
+      </div>
+
+      <div className="tl-scroll" ref={scrollRef}>
+        <div className="tl-inner" style={{ width: `${zoom * 100}%` }}>
+          <Ruler duration={duration} fps={fps} />
+
+          <div className="tl-stage">
+            <div className="tl-waveform" ref={waveRef} />
+
+            <div className="regions">
+              {segments.map((s) => {
+                const sev = severity[s.id] ?? 'pass'
+                const isSel = selected === s.id
+                return (
+                  <button
+                    key={s.id}
+                    data-id={s.id}
+                    className={`region region-${sev} ${isSel ? 'sel' : ''}`}
+                    style={{
+                      left: `${pct(s.dub_start)}%`,
+                      width: `${Math.max(0.5, pct(s.audio_duration))}%`,
+                      background: FILL[sev],
+                      borderColor: COLORS[sev],
+                    }}
+                    onClick={() => onSelect(isSel ? null : s.id)}
+                    onMouseEnter={(e) => setTip({
+                      id: s.id, sev,
+                      x: e.currentTarget.offsetLeft, text: s.translated_text,
+                      cps: (s.translated_text.length / Math.max(0.1, s.audio_duration)).toFixed(1),
+                      t: `${toTimecode(s.dub_start, fps)} · ${s.audio_duration.toFixed(2)}s`,
+                    })}
+                    onMouseLeave={() => setTip(null)}
+                  >
+                    <span className="region-id">#{s.id}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* playhead */}
+            <div className="playhead" style={{ left: `${pct(time)}%` }} />
+
+            {/* SCTE-35 markers */}
+            {splice_points.map((sp, i) => {
+              const collide = collidingSegments(segments, sp).length > 0
+              return (
+                <div key={i} className={`marker ${collide ? 'collide' : ''}`}
+                  style={{ left: `${pct(sp.pts_seconds)}%` }}>
+                  <div className="marker-line" />
+                  <span className="marker-label mono">
+                    AD {sp.event_id ?? ''} · {toTimecode(sp.pts_seconds, fps)}
+                  </span>
+                </div>
+              )
+            })}
+
+            {tip && (
+              <div className={`region-tip region-tip-${tip.sev}`} style={{ left: `${tip.x}px` }}>
+                <b>#{tip.id}</b> · {tip.t} · {tip.cps} cps
+                <span>{tip.text}</span>
+              </div>
+            )}
+          </div>
+
+          <SegmentLanes report={report} severity={severity}
+            selected={selected} onSelect={onSelect} fps={fps} />
+        </div>
+      </div>
+
       <div className="legend">
         <span><i style={{ background: COLORS.fail }} /> fail</span>
         <span><i style={{ background: COLORS.warn }} /> warn</span>
         <span><i style={{ background: COLORS.pass }} /> pass</span>
         <span><i style={{ background: COLORS.splice }} /> SCTE-35 ad break</span>
-        <span className="hint">space = play / pause</span>
+        <span className="hint">click a segment or finding to sync · space plays</span>
       </div>
-    </div>
+    </section>
   )
 }

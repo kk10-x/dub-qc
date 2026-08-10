@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
-from fastapi import FastAPI, HTTPException, Response, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -68,10 +69,33 @@ def rules() -> list[RuleOut]:
     return [RuleOut(name=r.name, title=r.title) for r in all_rules()]
 
 
+def _effective_cfg(
+    drift_tolerance_s: float | None,
+    speaking_rate_max_cps: float | None,
+    overflow_slack_s: float | None,
+) -> SimpleNamespace:
+    """QC thresholds for one request: slider overrides on top of the defaults."""
+    return SimpleNamespace(
+        drift_tolerance_s=drift_tolerance_s if drift_tolerance_s is not None
+        else settings.drift_tolerance_s,
+        speaking_rate_max_cps=speaking_rate_max_cps if speaking_rate_max_cps is not None
+        else settings.speaking_rate_max_cps,
+        overflow_slack_s=overflow_slack_s if overflow_slack_s is not None
+        else settings.overflow_slack_s,
+    )
+
+
 @app.post("/api/analyze", response_model=ReportOut)
-async def analyze(file: UploadFile | None = None, ts: UploadFile | None = None) -> ReportOut:
+async def analyze(
+    file: UploadFile | None = None,
+    ts: UploadFile | None = None,
+    drift_tolerance_s: float | None = Form(default=None),
+    speaking_rate_max_cps: float | None = Form(default=None),
+    overflow_slack_s: float | None = Form(default=None),
+) -> ReportOut:
     """Dub the input (or the bundled sample in mock mode), extract SCTE-35
-    splice points, run the QC engine, and return the report."""
+    splice points, run the QC engine with the given thresholds, and return the
+    report."""
     media = await file.read() if file is not None else None
     ts_path = None
     if ts is not None:
@@ -95,7 +119,8 @@ async def analyze(file: UploadFile | None = None, ts: UploadFile | None = None) 
             splices = []
             app.state.scte35_warning = str(e)
 
-    report = run_qc(dub.segments, splices, settings, language=dub.language)
+    cfg = _effective_cfg(drift_tolerance_s, speaking_rate_max_cps, overflow_slack_s)
+    report = run_qc(dub.segments, splices, cfg, language=dub.language)
     _LAST_AUDIO["wav"] = dub.audio_wav
     return report_to_out(report, live=dub.live)
 

@@ -20,7 +20,7 @@ break** and gets sliced mid-sentence when the break rolls.
 - **Backend:** Python, FastAPI, a pure-Python pluggable QC rule engine
 - **Dubbing:** ElevenLabs Dubbing API (create → poll → resource), with a real +
   mock upstream toggle
-- **Frontend:** React, Vite, wavesurfer.js
+- **Frontend:** React, Vite, wavesurfer.js, GSAP (animation), Fira Code / Fira Sans
 - **Infra:** Docker (multi-stage), GitHub Actions CI
 
 ## Architecture
@@ -47,11 +47,15 @@ Two design choices worth calling out:
   crosses a splice point (the differentiator; no dub generator checks this)
 - **Core QC rules** — timing drift, shot overflow, speaking-rate spikes, and
   segment overlap, each with a timecode and a plain-English explanation
-- **wavesurfer timeline** — waveform with per-segment pass/fail regions and
-  SCTE-35 markers
+- **SMPTE-timecoded timeline** — wavesurfer waveform with per-segment pass/fail
+  regions, SCTE-35 markers (colliding breaks drawn red), and a two-lane
+  source-vs-dub view that makes drift and overflow visible at a glance
+- **Linked report** — click a finding to seek and highlight its segment; adjust
+  QC thresholds live with sliders and re-run
+- **Export a QC sheet** — JSON, CSV, or a printable pass/fail sheet
 - **Keyless demo mode** — bundled dub with one planted defect per rule + a
   generated `sample.ts` carrying real SCTE-35 cues
-- **Auto API docs** at `/docs`
+- **Auto API docs** at `/docs`, light/dark themes, and offline-bundled fonts
 
 ## Run it
 

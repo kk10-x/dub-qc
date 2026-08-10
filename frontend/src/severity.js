@@ -1,10 +1,17 @@
-// Shared severity helpers so the timeline and the table agree on colour.
+// Shared severity helpers so the timeline, lanes, and table agree on colour.
 
 export const COLORS = {
-  fail: '#ff4d4f',
+  fail: '#ff4d5e',
   warn: '#f5a623',
-  pass: '#3ecf8e',
-  splice: '#8b5cf6',
+  pass: '#2fd67a',
+  splice: '#a855f7',
+}
+
+// Translucent fills (regions read over the waveform).
+export const FILL = {
+  fail: 'rgba(255, 77, 94, 0.30)',
+  warn: 'rgba(245, 166, 35, 0.26)',
+  pass: 'rgba(47, 214, 122, 0.18)',
 }
 
 const RANK = { pass: 0, warn: 1, fail: 2 }
@@ -22,8 +29,9 @@ export function segmentSeverity(segments, findings) {
   return worst
 }
 
-export const fmtTime = (s) => {
-  const m = Math.floor(s / 60)
-  const sec = (s % 60).toFixed(1).padStart(4, '0')
-  return `${m}:${sec}`
+// Which segment ids each splice point collides with (for the connector line).
+export function collidingSegments(segments, splice) {
+  return segments
+    .filter((s) => s.dub_start < splice.pts_seconds && splice.pts_seconds < s.dub_end)
+    .map((s) => s.id)
 }
