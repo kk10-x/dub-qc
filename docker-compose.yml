@@ -1,0 +1,14 @@
+# Single-container deploy. Runs in mock mode out of the box (no key needed) —
+# the bundled sample dub + transport stream make the whole QC report render
+# offline. Set DUBQC_ELEVENLABS_API_KEY to dub real uploads.
+services:
+  dub-qc:
+    build: .
+    # Loopback-only publish — front it with your own ingress/reverse proxy.
+    ports:
+      - "127.0.0.1:8160:8000"
+    environment:
+      DUBQC_ELEVENLABS_API_KEY: "${DUBQC_ELEVENLABS_API_KEY:-}"
+      DUBQC_MOCK: "${DUBQC_MOCK:-false}"
+      DUBQC_TARGET_LANG: "${DUBQC_TARGET_LANG:-es}"
+    restart: unless-stopped

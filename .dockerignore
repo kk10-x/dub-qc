@@ -1,0 +1,12 @@
+**/__pycache__/
+**/.venv/
+**/node_modules/
+**/dist/
+**/build/
+**/.pytest_cache/
+**/.ruff_cache/
+**/*.egg-info/
+**/*.exe
+**/*.o
+.git/
+*.log

@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.env
+
+# Node / Vite
+node_modules/
+dist/
+.eslintcache
+
+# C++ build output
+cpp/build/
+*.o
+*.exe
+*.out
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# NOTE: backend/app/samples/sample.ts is a committed fixture — do not ignore it.
