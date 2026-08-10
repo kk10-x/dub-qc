@@ -19,8 +19,22 @@ export default function Timeline({ report, severity, selected, onSelect, fps }) 
   const [playing, setPlaying] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [tip, setTip] = useState(null)
+  const [baseW, setBaseW] = useState(0)
 
   const pct = (t) => (t / duration) * 100
+  // The overlays and the waveform share one exact pixel width so they never
+  // drift apart at any zoom. Falls back to % until the viewport is measured.
+  const innerW = baseW ? Math.round(baseW * zoom) : 0
+
+  // Track the scroll viewport width so zoom maps to explicit pixels.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setBaseW(el.clientWidth))
+    ro.observe(el)
+    setBaseW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
 
   // --- wavesurfer (decorative waveform under the QC overlays) ---------------
   useEffect(() => {
@@ -30,6 +44,7 @@ export default function Timeline({ report, severity, selected, onSelect, fps }) 
       waveColor: 'rgba(120,134,170,0.45)',
       progressColor: 'rgba(168,85,247,0.55)',
       cursorColor: 'transparent',
+      autoScroll: false,
       url: audioUrl(),
     })
     wsRef.current = ws
@@ -39,6 +54,12 @@ export default function Timeline({ report, severity, selected, onSelect, fps }) 
     ws.on('finish', () => setPlaying(false))
     return () => ws.destroy()
   }, [report])
+
+  // Drive the waveform width explicitly (no ResizeObserver debounce lag) so it
+  // tracks the overlays frame-for-frame while dragging the zoom.
+  useEffect(() => {
+    if (wsRef.current && innerW) wsRef.current.setOptions({ width: innerW })
+  }, [innerW, report])
 
   // --- entrance + marker pulse ---------------------------------------------
   useGSAP(() => {
@@ -86,7 +107,7 @@ export default function Timeline({ report, severity, selected, onSelect, fps }) 
       </div>
 
       <div className="tl-scroll" ref={scrollRef}>
-        <div className="tl-inner" style={{ width: `${zoom * 100}%` }}>
+        <div className="tl-inner" style={{ width: innerW ? `${innerW}px` : `${zoom * 100}%` }}>
           <Ruler duration={duration} fps={fps} />
 
           <div className="tl-stage">
