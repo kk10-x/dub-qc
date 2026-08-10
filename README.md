@@ -6,6 +6,8 @@ Open-source dubbing tools *generate* dubs. Dub-QC *verifies* them — and runs t
 one check none of them do: whether a dubbed line runs past an **SCTE-35 ad
 break** and gets sliced mid-sentence when the break rolls.
 
+**▶ Live demo:** https://bella.taile86535.ts.net:10000/dub-qc/ (runs in keyless demo mode; needs the host powered on)
+
 ![Dub-QC report: a QC timeline and findings table. Segment #10 straddles the SCTE-35 ad-break marker at 90s.](assets/report.png)
 
 > Runs fully offline in **demo mode** — no API key. The bundled sample dub ships
